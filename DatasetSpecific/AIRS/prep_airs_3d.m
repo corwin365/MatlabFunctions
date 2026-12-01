@@ -13,6 +13,10 @@ function [Airs,Spacing,Error,ErrorInfo,MinorErrorInfo] = prep_airs_3d(DateNum,Gr
 % Anthony Kendall: date2doy (https://uk.mathworks.com /matlabcentral/fileexchange/18316-date-to-decimal-day-of-year)
 % Anil Gannepali:  smoothn, ndgaussian, gridnd, padreplicate (https://uk.mathworks.com/matlabcentral/fileexchange/725-smoothn)
 %
+%change log:
+%  2026/11/25 [Claude] IASI: file choice, granule times and outlier screen fixed; files without ret_temp skipped
+%  2026/11/25 [Claude] granule day shift, dateline regridding and InputStruct handling fixed; small crash fixes
+%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 % USAGE
@@ -43,7 +47,7 @@ function [Airs,Spacing,Error,ErrorInfo,MinorErrorInfo] = prep_airs_3d(DateNum,Gr
 %
 %Note 1:
 %    in km, the spacing of the regular grid the data are interpolated to (XT, AT), and
-%    VerticalSpacing for z if VerticallyInterpolate is true (NaN otherwise). [Claude 2026/11/25: was out of date]
+%    VerticalSpacing for z if VerticallyInterpolate is true (NaN otherwise).
 %
 %%%%%%%%%%%
 %inputs:
@@ -185,7 +189,6 @@ Spacing = [NaN,NaN,NaN];
   %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
   %first, check if we have a LocalDataDir function
-  %(2026/11/25 [Claude]: was exist(LocalDataDir,'file') == 7, which calls the function, so crashed without one)
   if exist('LocalDataDir') >= 2 && exist(LocalDataDir,'dir') == 7;
     %we have a function. We can use either DataDir or FullDataDir as optional flags
     if numel(find(strcmp(varargin,'IASI'))) == 1 & varargin{find(strcmp(varargin,'IASI'))+1} == 1 ;  
@@ -240,7 +243,7 @@ Spacing = [NaN,NaN,NaN];
   
   
   %Interpolant must be a string from the approved list
-  ExpectedInterpolants = {'linear','nearest'}; %'natural' removed 2026/11/25 [Claude]: griddedInterpolant does not support it
+  ExpectedInterpolants = {'linear','nearest'}; %griddedInterpolant does not support 'natural'
   addParameter(p,'Interpolant','linear',@(x) any(validatestring(x,ExpectedInterpolants)));  %assumes linear
   
   %Extrapolant must be a string from the approved list
@@ -277,14 +280,13 @@ Spacing = [NaN,NaN,NaN];
     %no way to match - give up
     Error = 1;
     ErrorInfo = 'Unable to match granule numbers with days - use arrays of the same size';
-    return %(2026/11/25 [Claude]: was missing, so the call carried on)
+    return
   end
 
-  %days are whole days (2026/11/25 [Claude]: a fractional DateNum gave a file name that is never found)
+  %days are whole days
   DateNum = floor(DateNum);
 
   %with an InputStruct, DateNum and GranuleId are dummies: skip the granule checks below
-  %(2026/11/25 [Claude]: the documented dummy granule 0 was dropped, so InputStruct could not be used)
   UsingInputStruct = any(strcmpi(varargin,'InputStruct'));
 
   %if granuleId is outside the legit range (-1-240), then add or subtract
@@ -296,7 +298,7 @@ Spacing = [NaN,NaN,NaN];
       if Sign <= 0; DayShift = -ceil(abs(DayShift));
       else;         DayShift = floor(DayShift);
       end
-      DateNum(iG) = DateNum(iG) + DayShift; %shift only this granule's day (2026/11/25 [Claude]: was every day)
+      DateNum(iG) = DateNum(iG) + DayShift; %shift only this granule's day
       GranuleId(iG) = mod(GranuleId(iG),240) ;
     end
   end; clear iG
@@ -542,7 +544,6 @@ end
 
 %if Python, remove MetaData struct
 if Input.Python == 1
-  %(2026/11/25 [Claude]: only remove fields that exist; daily AIRS files give no MetaData)
   for F = {'MetaData','Source','FilePath'}; if isfield(Airs,F{1}); Airs = rmfield(Airs,F{1}); end; end
 end
 
@@ -894,7 +895,6 @@ function [Error,Iasi,FilePath,MinorErrorInfo] = get_iasi_granule(DataDir,DateNum
   %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
   %get a list of all the files from the day before the first granule to the day after the last
-  %(2026/11/25 [Claude]: was DateNum(1) +-1 only, so granules of later days found no file)
   Files = {};
   for Day=min(DateNum)-1:1:max(DateNum)+1;
     [y,m,d] = datevec(Day); dn = date2doy(Day);
@@ -913,10 +913,8 @@ function [Error,Iasi,FilePath,MinorErrorInfo] = get_iasi_granule(DataDir,DateNum
 
 
   %hence, for each "granule", identify the file(s) it lives in.
-  %(2026/11/25 [Claude]: was only the last file starting before the granule's end, so a granule spanning
-  % a file start lost its earlier part.) Orbit files are back-to-back (next file starts one 8-s scan after
-  % the last ends; checked 67 boundaries, 2007-2016), so file f covers [its start, next file's start).
-  %A granule [6(k-1),6k) minutes of its day needs every file overlapping that interval.
+  %orbit files are back-to-back, so each covers the time from its start to the next file's start
+  %a granule covers minutes 6(k-1) to 6k of its day, and needs every file overlapping that
   Start = StartTimes(:,1) + StartTimes(:,2);
   [Start,Order] = sort(Start); Files = Files(Order);
   Finish = [Start(2:end); Inf];
@@ -937,7 +935,6 @@ function [Error,Iasi,FilePath,MinorErrorInfo] = get_iasi_granule(DataDir,DateNum
     Iasi = rCDF(Files{iFile});
 
     %skip files without temperature (e.g. all of 2007-05-29 and 2007-11-08), noting them
-    %(2026/11/25 [Claude]: was an error)
     if ~isfield(Iasi,'ret_temp')
       MinorErrorInfo{end+1} = ['IASI file without ret_temp skipped: ',Files{iFile}];
       clear Iasi; continue
@@ -956,13 +953,11 @@ function [Error,Iasi,FilePath,MinorErrorInfo] = get_iasi_granule(DataDir,DateNum
 
   %now, work out a time-of-day in minutes and divide into pseudogranules
   %pseudogranule k of a day covers [6(k-1), 6k) minutes after 00:00 UTC, using each scan's first time
-  %(2026/11/25 [Claude]: was ceil(whole minutes/6), one minute late and dropping 00:00-00:01).
-  %done in seconds (l1_time is seconds since 2000-01-01T00:00Z, leap seconds ignored as elsewhere) so bin edges are exact
+  %done in seconds since 2000-01-01 (the unit of l1_time), so the bin edges are exact
   Day = datenum(2000,1,1) + floor(Store.l1_time(1,:)./86400);
   g   = floor(mod(Store.l1_time(1,:),86400)./360) + 1;
 
   %and hence pull out the "granules" we want and keep them
-  %(2026/11/25 [Claude]: each granule is matched to its own day; was DateNum(1) for all)
   idx = [];
   for iG=1:1:numel(GranuleId); idx = [idx,find(g == GranuleId(iG) & Day == DateNum(iG))]; end
   Iasi = reduce_struct(Store,idx,{'ret_z','MetaData'},2);
@@ -971,7 +966,7 @@ function [Error,Iasi,FilePath,MinorErrorInfo] = get_iasi_granule(DataDir,DateNum
   %if we failed, give up
   if numel(Iasi.l1_lat) == 0
     Error = 1;
-    Iasi = struct(); %was Data, leaving the output unassigned (2026/11/25 [Claude])
+    Iasi = struct();
     FilePath = '';
     return
   end
@@ -981,8 +976,7 @@ function [Error,Iasi,FilePath,MinorErrorInfo] = get_iasi_granule(DataDir,DateNum
   Iasi.ret_temp = permute(Iasi.ret_temp,[3,1,2]);
 
   %sometimes IASI just has bad data. Remove extreme outliers at each height
-  %(2026/11/25 [Claude]: was isoutlier(T,'quartiles',3), where 3 is the dimension, i.e. along track at 1.5 IQR,
-  % which removed ~0.7% of normal data at 25-55 km. Now each height across all loaded points, 3 IQR)
+  %(beyond 3 IQR of all points at that height)
   sz  = size(Iasi.ret_temp);   %[z x XT x AT]
   Bad = isoutlier(reshape(Iasi.ret_temp,sz(1),[]),'quartiles',2,'ThresholdFactor',3);
   Iasi.ret_temp(reshape(Bad,sz)) = NaN; clear sz
@@ -1043,7 +1037,6 @@ function [Airs,Error,ErrorInfo] = check_input_struct(Input)
   end
   
   %check the arrays are consistent: ret_temp [z x XT x AT], ret_z [z], l1_* [XT x AT]
-  %(2026/11/25 [Claude]: was fixed at 27 levels x 90 cross-track, i.e. AIRS only; ret_z is now required, as the code uses it)
   E = size(Input.InputStruct.ret_temp);
   if numel(E) ~= 3 || ~isfield(Input.InputStruct,'ret_z') || numel(Input.InputStruct.ret_z) ~= E(1);
     Error = 1;

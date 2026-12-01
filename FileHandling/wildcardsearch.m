@@ -66,9 +66,8 @@ if ~exist('casesensitive','var'); casesensitive = false; end
 if casesensitive; beginstr = ['(?-i)' beginstr]; end
 regexpstr=[beginstr strrep(regexptranslate('wildcard', searchstr), pathsep, [endstr '|' beginstr]) endstr];
 
-% Search. regexpdir remembers the root of its first call in a persistent variable (needed while it
-% recurses) that is never reset, so later searches would match against full paths instead of paths
-% relative to their own root: clear it first, so every search starts afresh. [Claude, 2026/11/25]
+% Search. regexpdir keeps the root of its first call in a persistent variable,
+% so clear it first or later searches match against the wrong paths
 clear regexpdir
 result = regexpdir(rootdir, regexpstr, true);
 

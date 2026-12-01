@@ -46,7 +46,7 @@ R = 6371;                                 % Earth's radius in km
 delta_lat = loc2(:,1) - loc1(:,1);        % difference in latitude
 delta_lon = loc2(:,2) - loc1(:,2);        % difference in longitude
 a = sin(delta_lat./2).^2 + cos(loc1(:,1)) .* cos(loc2(:,1)) .* sin(delta_lon./2).^2;
-a(a > 1) = 1; a(a < 0) = 0;               % rounding can push a just above 1 for nearly antipodal points (NaN kept)
+a(a > 1) = 1; a(a < 0) = 0;               % rounding can push a just above 1
 c = 2 .* atan2(sqrt(a), sqrt(1-a));
 km = R .* c;
 
