@@ -1,30 +1,25 @@
 function z = p2h(pres)
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-%convert pressures to altitudes, with the U.S. Standard Atmosphere, 1976 (the inverse of h2p)
+%convert pressures to altitudes, using the U.S. Standard Atmosphere, 1976 (the inverse of h2p)
 %
 %inputs:
 %   pres - atmospheric pressure, in hPa (any size of array is fine)
 %outputs:
-%   z - geometric altitude, in km, same size, double. NaN outside 1777.6 to 4.74e-6 hPa (-5 to 149 km), or for
-%       NaN or non-positive input.
+%   z - geometric altitude, in km. NaN outside 1777.6 to 4.74e-6 hPa (-5 to 149 km)
 %
-%Up to 86 km: the inverses of the standard's eqs (33a) and (33b) for geopotential height in each layer, then
-%eq (19) for geometric height. Above 86 km: height linear in log(pressure)
-%between the values of its Table I (p. 68). See h2p for details.
+%up to 86 km this inverts the standard's equations (33a) and (33b), then uses (19) for geometric height
+%above 86 km it interpolates height linearly in log(pressure) between the values of the standard's Table I, p. 68
+%the constants below are duplicated in h2p.m - keep the two copies identical
 %
-%Self-contained: the constants below are duplicated in h2p.m; keep the two copies identical.
-%
-%Source: U.S. Standard Atmosphere, 1976, NOAA-S/T 76-1562 / NASA-TM-X-74335, Washington, D.C., 1976.
-%Python equivalent: atmosgw.curate.atmosphere.pressure_to_height.
+%source: U.S. Standard Atmosphere, 1976, NOAA-S/T 76-1562 / NASA-TM-X-74335
+%Python equivalent: atmosgw.curate.atmosphere.pressure_to_height
 %
 %Corwin Wright, c.wright@bath.ac.uk, 2023/08/14 (originally a tidied-up pres2alt_complex() by Neil Hindley)
 %
 %change log:
-%  2026/11/25 [Claude] rewritten to implement the standard properly (was: isothermal layers between 7 pressures,
-%                      with geopotential base heights used as geometric; pressures above 1013.25 hPa reused the
-%                      previous element's layer; single input computed in single precision)
-%  2026/11/25 [Claude] constants included here (were in ussa76_constants.m), so the function needs no other file
+%  2026/11/25 [Claude] rewritten to implement the standard properly (was isothermal layers between 7 pressures)
+%  2026/11/25 [Claude] constants included here, so the function needs no other file
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 S = constants();
@@ -45,8 +40,8 @@ dH(Iso) = -Tb(Iso)./S.k.*log(q(Iso)./Pb(Iso));   %inverse of eq (33b)
 H = S.Hb(b)' + dH;
 z(Low) = S.r0.*H./(S.r0 - H);   %eq (19)
 
-%86 to 149 km: height linear in log(pressure) between Table I values. Pressures between the table's 86 km value
-%and the equations' (1.2e-6 relative apart) are set to 86 km
+%86 to 149 km: height linear in log(pressure) between Table I values
+%pressures in the small gap between the equations and the table's 86 km value are set to 86 km
 High = isfinite(p) & p < PTop86 & p >= S.TableP(end);
 z(High) = interp1(log(S.TableP),S.TableZ,min(log(p(High)),log(S.TableP(1))),'linear');
 
@@ -54,16 +49,8 @@ end
 
 function S = constants()
 %constants of the U.S. Standard Atmosphere, 1976 (identical copy in h2p.m and p2h.m)
-%   g0, Rs, M0, r0, T0, P0 - g0' (m2 s-2 m'-1), R* (N m kmol-1 K-1), M0 (kg kmol-1), r0 (km), T0 (K), P0 (hPa);
-%                            table 2 (p. 2) and p. 9
-%   Hb, L                  - layer base geopotential heights (km', 8 values) and molecular-scale temperature
-%                            gradients (K/km', 7 values); table 4 (p. 3)
-%   Tb, Pb                 - base temperatures (K) and pressures (hPa) of the 7 layers, from eqs (23), (33a), (33b)
-%   k                      - g0' M0 / R*, in K per km'
-%   MinAlt                 - lowest valid geometric altitude, km (start of Table I, p. 51)
-%   TableZ, TableP         - Table I (geometric altitude, p. 68): Z (km) and P (hPa), 86-149 km. Each value was
-%                            checked against the table's independent P/P0 column.
 
+%table 2 (p. 2) and p. 9
 S.g0 = 9.80665;      %g0', m2 s-2 m'-1
 S.Rs = 8.31432e3;    %R*, N m kmol-1 K-1
 S.M0 = 28.9644;      %M0, kg kmol-1
@@ -71,11 +58,12 @@ S.r0 = 6356.766;     %r0, km
 S.T0 = 288.15;       %K
 S.P0 = 1013.25;      %hPa
 
+%layer base geopotential heights and temperature gradients, table 4 (p. 3)
 S.Hb = [0, 11, 20, 32, 47, 51, 71, 84.8520];      %km'
 S.L  = [-6.5, 0.0, 1.0, 2.8, 0.0, -2.8, -2.0];    %K/km'
-S.k  = S.g0.*S.M0./S.Rs.*1e3;                     %K/km'
+S.k  = S.g0.*S.M0./S.Rs.*1e3;                     %g0' M0 / R*, K/km'
 
-%base temperatures and pressures of each layer, eqs (23), (33a), (33b)
+%base temperatures (K) and pressures (hPa) of each layer, eqs (23), (33a), (33b)
 S.Tb = S.T0; S.Pb = S.P0;
 for b=1:1:numel(S.L)-1
   dH = S.Hb(b+1) - S.Hb(b);
@@ -85,8 +73,10 @@ for b=1:1:numel(S.L)-1
   end
 end
 
-S.MinAlt = -5;   %km geometric
+%lowest valid geometric altitude, km
+S.MinAlt = -5;
 
+%Table I (p. 68): geometric altitude (km) and pressure (hPa), 86 to 149 km
 S.TableZ = [86:0.5:99.5, 100:1:149];
 S.TableP = [3.7338e-3, 3.4163e-3, 3.1259e-3, 2.8602e-3, 2.6173e-3, 2.3951e-3, ...
             2.1919e-3, 2.0060e-3, 1.8359e-3, 1.6804e-3, 1.5381e-3, 1.4078e-3, ...
