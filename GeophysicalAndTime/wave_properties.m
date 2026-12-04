@@ -22,6 +22,7 @@ function Results = wave_properties(A,k,l,m,varargin)
 %
 %Corwin Wright, c.wright@bath.ac.uk
 %2023/12/23
+%2026/12/04 [Claude] ForceUp now flips k, l, m (it wrote to an unused struct); Ep, Mz, Mm unchanged
 %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %Inputs: (* indicates REQUIRED, all others are optional)
@@ -142,24 +143,24 @@ if Settings.Verbose == 1;
   disp('Assumptions (set optional flags to override):')
 end
 
+%force vertical ascent?
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+if Settings.ForceUp == 1;
+  Flip = 1 - 2.*(m > 0);
+  k = k.*Flip;
+  l = l.*Flip;
+  m = m.*Flip;
+  clear Flip
+  if Settings.Verbose == 1; disp('--> Waves are propagating vertically upwards, i.e. m < 0'); end
+end
+
 %copy working vars to Results, to make easier to store/use
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 Results.A = A;
 Results.k = k;
 Results.l = l;
 Results.m = m;
-
-%force vertical ascent?
-%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
-
-if Settings.ForceUp == 1;
-  Positive = find(m > 0);
-  GWs.k(Positive) = -k(Positive);
-  GWs.l(Positive) = -l(Positive);
-  GWs.m(Positive) = -m(Positive);
-  clear Positive
-  if Settings.Verbose == 1; disp('--> Waves are propagating vertically upwards, i.e. m < 0'); end
-end
 
 %1/f -> 2pi/f conversion
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
