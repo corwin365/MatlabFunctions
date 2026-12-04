@@ -8,6 +8,7 @@ function [ST,Airs,Error,ErrorInfo] = gwanalyse_airs_3d(Airs,varargin)
 %Corwin Wright, c.wright@bath.ac.uk, 10/AUG/2019
 %extensively modified 07/JUL/2020 to add "2D+1" option, using phase differences to compute Lz
 %modified 02/JUN/2023 to add Peter Berthelemy's WaveMask generator
+%modified 04/DEC/2026 [Claude] k, l from the AT and XT azimuths at each point (was one centre-line azimuth)
 %
 %IMPORTANT: this routine does not allow most of the optional flags of
 %nph_ndst (e.g. Scales, Full Mode) - only the NUMBER of scales and c can be
@@ -352,52 +353,31 @@ end
 %get array 
 % sz = size(ST.IN);
 
-% find azimuth of AT direction CLOCKWISE from north
-xt_mid = floor(size(ST.IN,1)./2);
-[~,az_at] = distance(Airs.l1_lat(xt_mid,1:end-1,1),Airs.l1_lon(xt_mid,1:end-1,1), ...
-                     Airs.l1_lat(xt_mid,2:end,  1),Airs.l1_lon(xt_mid,2:end,  1));
-az_at(end+1) = az_at(end);
-az_at = repmat(az_at,size(ST.IN,1),1,size(ST.IN,3));
+% find azimuths of the AT and XT directions CLOCKWISE from north, at each point
+az_at = repmat(grid_azimuth(Airs.l1_lat(:,:,1),Airs.l1_lon(:,:,1),2),1,1,size(ST.IN,3));
+az_xt = repmat(grid_azimuth(Airs.l1_lat(:,:,1),Airs.l1_lon(:,:,1),1),1,1,size(ST.IN,3));
 
+% F2 = k sind(az_at) + l cosd(az_at) and F1 = k sind(az_xt) + l cosd(az_xt): solve for k, l
+Det = sind(az_at - az_xt);
+Det(abs(Det) < 1e-6) = NaN;
 
 if Input.NoThreeDST ~= 1;
-
-  %% COMPUTE ANGLES AND PROJECT:
-  ST.kh = quadadd(ST.F1,ST.F2);
-
-  % find angle CLOCKWISE from along track direction...
-  ang_at = atan2d(ST.F1,ST.F2);
-
-  % add angles... (since they both should be clockwise from north)
-  ang_north = wrapTo180(az_at + ang_at);
-
-  % finally, find k and l:
-  ST.k = ST.kh .* sind(ang_north);
-  ST.l = ST.kh .* cosd(ang_north);
-
-  %finally, m
-  ST.m = ST.F3;
-
+  ST.k  = (ST.F2.*cosd(az_xt) - ST.F1.*cosd(az_at))./Det;
+  ST.l  = (ST.F1.*sind(az_at) - ST.F2.*sind(az_xt))./Det;
+  ST.kh = quadadd(ST.k,ST.l);
+  ST.m  = ST.F3;
 end
 
 %same for 2D+1, if done
-if  Input.TwoDPlusOne; 
-
-  %work out the angle relative to along track afresh
-  ang_at = atan2d(ST.F1_2dp1,ST.F2_2dp1);
-
-  %hence, the new ang_north is...
-  ang_north = wrapTo180(az_at + ang_at);
-
-  %and so the 2D+1 outputs are..
-  ST.kh_2dp1 = quadadd(ST.F1_2dp1,ST.F2_2dp1);
-  ST.k_2dp1  = ST.kh_2dp1 .* sind(ang_north);
-  ST.l_2dp1  = ST.kh_2dp1 .* cosd(ang_north);
+if  Input.TwoDPlusOne;
+  ST.k_2dp1  = (ST.F2_2dp1.*cosd(az_xt) - ST.F1_2dp1.*cosd(az_at))./Det;
+  ST.l_2dp1  = (ST.F1_2dp1.*sind(az_at) - ST.F2_2dp1.*sind(az_xt))./Det;
+  ST.kh_2dp1 = quadadd(ST.k_2dp1,ST.l_2dp1);
   ST.m_2dp1  = ST.F3_2dp1;
 end
 
 
-clear sz ang_at az_at ang_north xt_mid
+clear az_at az_xt Det
 
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -538,6 +518,26 @@ function [c] = quadadd(a,b)
 %Pythagorian addition of the two terms
 
 c = sqrt(a.^2 + b.^2);
+return
+
+
+
+function Az = grid_azimuth(Lat,Lon,Dim)
+%azimuth of a grid direction at each point, deg clockwise from north: bearings at the point
+%to the next and from the previous point, summed as vectors weighted by step length
+
+if Dim == 1; Lat = Lat.'; Lon = Lon.'; end
+
+[ArcF,AzF] = distance(Lat(:,1:end-1),Lon(:,1:end-1),Lat(:,2:end),Lon(:,2:end));
+[ArcB,AzB] = distance(Lat(:,2:end),Lon(:,2:end),Lat(:,1:end-1),Lon(:,1:end-1));
+
+E = zeros(size(Lat));             N = zeros(size(Lat));
+E(:,1:end-1) = ArcF.*sind(AzF);   N(:,1:end-1) = ArcF.*cosd(AzF);
+E(:,2:end)   = E(:,2:end) - ArcB.*sind(AzB);
+N(:,2:end)   = N(:,2:end) - ArcB.*cosd(AzB);
+Az = atan2d(E,N);
+
+if Dim == 1; Az = Az.'; end
 return
 
 
