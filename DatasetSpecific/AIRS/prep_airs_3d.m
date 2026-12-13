@@ -16,6 +16,7 @@ function [Airs,Spacing,Error,ErrorInfo,MinorErrorInfo] = prep_airs_3d(DateNum,Gr
 %change log:
 %  2026/11/25 [Claude] IASI: file choice, granule times and outlier screen fixed; files without ret_temp skipped
 %  2026/11/25 [Claude] granule day shift, dateline regridding and InputStruct handling fixed; small crash fixes
+%  2026/12/13 [Claude] warning: several granules in one call damp short along-track waves (see NAT)
 %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -96,6 +97,11 @@ function [Airs,Spacing,Error,ErrorInfo,MinorErrorInfo] = prep_airs_3d(DateNum,Gr
 %    Python        (logical, false)  Python can't handle recursive structs - if called from there, then remove the MetaData field (and Source, FilePath)
 %    NXT           (numeric,    90)  number of cross-track points to interpolate to.
 %    NAT           (numeric,   135)  number of along-track points to interpolate to.
+%                  WARNING: with several granules (GranuleId a vector), the NAT rows are spread
+%                  evenly over all of them, and the real scan spacing drifts with latitude
+%                  (18.09-18.32 km), so most rows fall between two scans and are interpolated:
+%                  short along-track waves are damped (2 granules: amplitude ~15 %, MF ~35 % low;
+%                  3 granules: ~22 %, ~55 %; tested 2007-01-01 and 2007-07-15). Use one granule per call.
 %    dXT           (numeric,   NaN)  (OVERRIDES NXT) distance between each XT point to interpolate to 
 %    dAT           (numeric,   NaN)  (OVERRIDES NAT) distance between each AT point to interpolate to 
 %    VerticallyInterpolate (logical, true)  interpolate to a regular vertical grid.
@@ -433,6 +439,12 @@ if nansum(Airs.ret_z,'all') == 0; Airs.ret_z = [0,3,6,9,12,15,18,21,24,27,30,33,
   %flip the temp array around into the order XT x AT x z
   Airs.ret_temp = permute(Airs.ret_temp,[2,3,1]);
   
+  %several granules: rows spread evenly over all of them drift off the real scans (see NAT)
+  if numel(GranuleId) > 1
+    warning('prep_airs_3d:multiGranule', ['Regridding %d granules in one call damps short along-track ' ...
+            'waves (rows fall between scans); use one granule per call.'], numel(GranuleId));
+  end
+
   %regularise and find spacing
   [Airs,Spacing] = regularise_airs(Airs,[Input.NXT,Input.NAT],Input.Interpolant,Input.Extrapolant);
 
